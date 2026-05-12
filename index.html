@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SSVE M CUP | 麻雀大会スコア管理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap');
+        
+        :root { --emerald-600: #059669; --emerald-700: #047857; }
+        body { font-family: 'Inter', 'Noto Sans JP', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        
+        .sticky-col-rank { position: sticky; left: 0; background-color: white; z-index: 10; width: 3rem; text-align: center; border-right: 1px solid #e2e8f0; }
+        .sticky-col-name { position: sticky; left: 3rem; background-color: white; z-index: 10; width: 9rem; border-right: 1px solid #e2e8f0; }
+        .sticky-col-total { position: sticky; right: 0; background-color: #f0fdf4; z-index: 10; width: 6rem; border-left: 1px solid #e2e8f0; text-align: right; }
+
+        input[type="text"], input[type="number"] { font-size: 16px !important; }
+        .view-pane { animation: fadeIn 0.4s cubic-bezier(0.4, 0, 0.2, 1); }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .tab-active { background-color: #059669 !important; color: white !important; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 pb-28">
+
+    <header class="bg-slate-900 text-white p-4 sticky top-0 z-50 shadow-md flex justify-between items-center h-16">
+        <div class="flex items-center gap-2">
+            <div class="w-8 h-8 bg-emerald-500 rounded-lg flex items-center justify-center shadow-lg">
+                <svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            </div>
+            <h1 class="font-black text-sm tracking-tighter uppercase">SSVE M CUP</h1>
+        </div>
+        
+        <div class="flex items-center gap-4">
+            <div id="sync-status" class="flex items-center gap-1.5 px-3 py-1 bg-slate-800 rounded-full border border-slate-700 transition-all">
+                <span id="sync-icon" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                <span id="sync-text" class="text-[10px] font-bold text-slate-300">準備中...</span>
+            </div>
+            <button onclick="confirmReset()" class="p-2 hover:bg-slate-800 rounded-full transition-colors text-slate-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            </button>
+        </div>
+    </header>
+
+    <main class="max-w-5xl mx-auto p-4 space-y-6">
+        <div class="flex items-center bg-white p-2 rounded-2xl border shadow-sm sticky top-20 z-40">
+            <div id="round-tabs" class="flex gap-1 overflow-x-auto no-scrollbar w-full py-1">
+                <!-- Tabs rendered by JS -->
+            </div>
+        </div>
+
+        <div id="view-entry" class="view-pane space-y-6"></div>
+        <div id="view-leaderboard" class="view-pane hidden space-y-4">
+            <div id="leaderboard-content" class="bg-white rounded-3xl border shadow-sm overflow-hidden"></div>
+        </div>
+        <div id="view-chart" class="view-pane hidden bg-white p-6 rounded-3xl border shadow-sm space-y-6">
+            <div class="relative w-full aspect-[2/1] min-h-[350px]"><canvas id="scoreChart"></canvas></div>
+        </div>
+
+        <div id="view-players" class="view-pane hidden bg-white p-6 rounded-3xl border shadow-sm space-y-6">
+            <div id="players-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3"></div>
+        </div>
+
+        <div id="error-display" class="hidden">
+            <div class="bg-rose-50 border-2 border-rose-500 text-rose-800 p-8 rounded-[2.5rem] space-y-6 shadow-2xl">
+                <div class="flex items-center gap-5">
+                    <div class="w-16 h-16 bg-rose-500 rounded-2xl flex items-center justify-center text-white shrink-0 shadow-lg">
+                        <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                    </div>
+                    <div>
+                        <h3 class="font-black text-2xl leading-tight">Firebaseの設定が必要です</h3>
+                        <p class="text-sm font-bold opacity-70 mt-1 uppercase tracking-tighter">Firestoreのルールと認証を確認してください</p>
+                    </div>
+                </div>
+                
+                <div class="bg-white/80 backdrop-blur-sm p-6 rounded-3xl border border-rose-200 space-y-5">
+                    <ol class="text-[11px] space-y-3 list-decimal list-inside font-bold text-slate-600">
+                        <li><span class="text-rose-600">重要:</span> Authentication > Sign-in method で「匿名認証」を<strong>有効</strong>にしてください。</li>
+                        <li>Firestore Database > 「ルール」を開き、下記を貼り付けて「公開」を押す</li>
+                    </ol>
+
+                    <div class="relative group mt-4">
+                        <pre id="rules-code" class="block bg-slate-900 text-emerald-400 p-5 rounded-2xl text-[11px] leading-relaxed select-all overflow-x-auto font-mono ring-4 ring-slate-900/10">service cloud.firestore {
+  match /databases/{database}/documents {
+    match /artifacts/{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}</pre>
+                        <button onclick="copyRules()" class="absolute right-3 top-3 bg-emerald-500 hover:bg-emerald-400 text-white px-4 py-2 rounded-xl text-[10px] font-black transition-all shadow-lg active:scale-95">
+                            コピー
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <nav class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900/95 backdrop-blur px-8 py-3 rounded-full flex gap-10 text-white shadow-2xl z-50 border border-white/10">
+        <button onclick="switchView('entry')" id="nav-entry" class="flex flex-col items-center gap-1 transition-all opacity-40">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+            <span class="text-[9px] font-black uppercase">入力</span>
+        </button>
+        <button onclick="switchView('leaderboard')" id="nav-leaderboard" class="flex flex-col items-center gap-1 transition-all opacity-40">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+            <span class="text-[9px] font-black uppercase">順位</span>
+        </button>
+        <button onclick="switchView('chart')" id="nav-chart" class="flex flex-col items-center gap-1 transition-all opacity-40">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z"></path></svg>
+            <span class="text-[9px] font-black uppercase">推移</span>
+        </button>
+        <button onclick="switchView('players')" id="nav-players" class="flex flex-col items-center gap-1 transition-all opacity-40">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+            <span class="text-[9px] font-black uppercase">選手</span>
+        </button>
+    </nav>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        // ==========================================
+        // 【重要】ここにFirebaseコンソールからコピーした設定を貼り付けてください
+        // ==========================================
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT_ID.appspot.com",
+            messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+        // ==========================================
+
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Vercel等の環境変数がない場合のフォールバック
+        let config = firebaseConfig;
+        try {
+            if (typeof __firebase_config !== 'undefined') {
+                config = JSON.parse(__firebase_config);
+            }
+        } catch(e) {}
+        
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'ssve-m-cup-v2';
+
+        const RANK_PT = { 1: 10, 2: 5, 3: -5, 4: -10 };
+        const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316', '#6366f1', '#14b8a6', '#f43f5e', '#84cc16', '#d946ef', '#0ea5e9', '#fbbf24', '#475569'];
+
+        let state = {
+            view: 'entry',
+            round: 1,
+            players: Array(16).fill('').map((_, i) => `選手 ${i + 1}`),
+            scores: {}
+        };
+        let myChart = null;
+
+        window.switchView = (v) => { 
+            state.view = v; 
+            render(); 
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        window.updatePlayerName = (idx, name) => {
+            state.players[idx] = name;
+            saveToCloud();
+        };
+
+        window.toggleSign = (r, tid, idx) => {
+            const current = state.scores[r]?.[tid]?.[idx]?.raw || 0;
+            const next = (parseFloat(current) || 0) * -1;
+            window.updateScore(r, tid, idx, 'raw', next.toString());
+        };
+
+        window.updateScore = (r, tid, idx, field, val) => {
+            if (!state.scores[r]) state.scores[r] = {};
+            if (!state.scores[r][tid]) state.scores[r][tid] = Array(4).fill(null).map(() => ({ raw: 0, pid: null, rank: 1, tobi: false, geki: false }));
+            
+            const currentObj = state.scores[r][tid][idx];
+            if (field === 'raw') {
+                if (val === '' || val === '-' || !isNaN(parseFloat(val))) currentObj.raw = val;
+            } else {
+                currentObj[field] = val;
+            }
+
+            const table = state.scores[r][tid];
+            const sorted = table.map((it, i) => ({ s: parseFloat(it.raw) || 0, i })).sort((a, b) => b.s - a.s);
+            sorted.forEach((it, ri) => { table[it.i].rank = ri + 1; });
+
+            saveToCloud();
+        };
+
+        function render() {
+            renderRoundTabs();
+            renderViews();
+            updateActiveNav();
+            if (state.view === 'chart') updateChart();
+            localStorage.setItem('ssve_m_cup_cache', JSON.stringify({ players: state.players, scores: state.scores }));
+        }
+
+        function renderRoundTabs() {
+            const container = document.getElementById('round-tabs');
+            if(!container) return;
+            container.innerHTML = Array.from({length: 7}).map((_, i) => `
+                <button onclick="window.setRound(${i+1})" class="px-5 py-2 rounded-xl text-[11px] font-black shrink-0 border transition-all ${state.round === i+1 ? 'bg-emerald-600 text-white shadow-lg' : 'bg-white text-slate-400'}">${i+1}回戦</button>
+            `).join('');
+        }
+
+        window.setRound = (r) => { state.round = r; render(); };
+
+        function renderViews() {
+            document.querySelectorAll('.view-pane').forEach(p => p.classList.add('hidden'));
+            const activePane = document.getElementById(`view-${state.view}`);
+            if (activePane) activePane.classList.remove('hidden');
+
+            if (state.view === 'entry') renderEntry();
+            if (state.view === 'leaderboard') renderLeaderboard();
+            if (state.view === 'players') renderPlayers();
+        }
+
+        function renderEntry() {
+            const container = document.getElementById('view-entry');
+            const tables = ['A', 'X', 'Y', 'B'];
+            let html = '<div class="grid grid-cols-1 md:grid-cols-2 gap-6">';
+            
+            tables.forEach(tid => {
+                const results = state.scores[state.round]?.[tid] || Array(4).fill(null).map(() => ({ raw: 0, pid: null, rank: 1, tobi: false, geki: false }));
+                const sum = results.reduce((acc, r) => acc + (parseFloat(r.raw) || 0), 0);
+                const isCorrect = Math.abs(sum) < 0.01;
+
+                html += `
+                <div class="bg-white rounded-3xl border shadow-sm overflow-hidden ${!isCorrect ? 'ring-4 ring-rose-100 border-rose-500' : ''}">
+                    <div class="p-4 flex justify-between items-center ${isCorrect ? 'bg-slate-800' : 'bg-rose-700'} text-white">
+                        <span class="font-black text-xs">${tid}卓</span>
+                        <span class="text-[10px] font-black">合計: ${sum.toFixed(1)}</span>
+                    </div>
+                    <div class="p-4 space-y-4">
+                        ${results.map((it, idx) => `
+                        <div class="grid grid-cols-12 gap-2 items-center">
+                            <select onchange="updateScore(${state.round}, '${tid}', ${idx}, 'pid', this.value === '' ? null : parseInt(this.value))" class="col-span-4 bg-slate-50 border rounded-xl p-2 text-[10px] font-bold outline-none">
+                                <option value="">選手...</option>
+                                ${state.players.map((p, pi) => `<option value="${pi}" ${it.pid === pi ? 'selected' : ''}>${p}</option>`).join('')}
+                            </select>
+                            <div class="col-span-4 flex items-center gap-1">
+                                <button onclick="toggleSign(${state.round}, '${tid}', ${idx})" class="w-8 h-8 flex items-center justify-center bg-slate-100 rounded-lg text-slate-500 text-xs font-black">±</button>
+                                <input type="text" inputmode="decimal" value="${it.raw}" onfocus="this.select()" onchange="updateScore(${state.round}, '${tid}', ${idx}, 'raw', this.value)" class="w-full bg-slate-50 border rounded-xl p-2 text-xs text-right font-black outline-none" />
+                            </div>
+                            <div class="col-span-1 text-center text-xs font-black ${it.rank === 1 ? 'text-yellow-600' : 'text-slate-300'}">${it.rank}</div>
+                            <div class="col-span-3 flex gap-1">
+                                <button onclick="updateScore(${state.round}, '${tid}', ${idx}, 'tobi', ${!it.tobi})" class="flex-1 h-8 rounded-lg ${it.tobi ? 'bg-rose-600 text-white' : 'bg-slate-50 text-slate-300'} text-[8px] font-bold">トビ</button>
+                                <button onclick="updateScore(${state.round}, '${tid}', ${idx}, 'geki', ${!it.geki})" class="flex-1 h-8 rounded-lg ${it.geki ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-300'} text-[8px] font-bold">トバシ</button>
+                            </div>
+                        </div>`).join('')}
+                    </div>
+                </div>`;
+            });
+            container.innerHTML = html + '</div>';
+        }
+
+        function renderLeaderboard() {
+            const container = document.getElementById('leaderboard-content');
+            const stats = getCalculatedStats();
+            container.innerHTML = `
+            <div class="overflow-x-auto">
+                <table class="w-full text-left table-fixed min-w-[1200px] text-[10px]">
+                    <thead class="bg-slate-50 font-black uppercase text-slate-400 border-b">
+                        <tr>
+                            <th class="p-4 w-12 sticky-col-rank">位</th>
+                            <th class="p-4 w-40 sticky-col-name">名前</th>
+                            <th class="p-4 w-32 sticky-col-total">累計</th>
+                            ${Array.from({length: 7}).map((_, i) => `<th class="p-1 text-center w-28 border-r">${i+1}R</th>`).join('')}
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        ${stats.sorted.map((p, idx) => `
+                        <tr>
+                            <td class="p-4 font-black sticky-col-rank">${idx+1}</td>
+                            <td class="p-4 font-black sticky-col-name truncate">${p.name}</td>
+                            <td class="p-4 font-black sticky-col-total ${p.total >= 0 ? 'text-emerald-700' : 'text-rose-600'}">${p.total.toFixed(1)}</td>
+                            ${p.rounds.map(r => `
+                            <td class="p-2 border-r text-center align-top">
+                                ${r ? `<div class="font-black ${r.total >= 0 ? 'text-emerald-600' : 'text-rose-700'}">${r.total.toFixed(1)}${r.tobi?'💀':''}${r.geki?'👊':''}</div>` : '<span class="text-slate-200">—</span>'}
+                            </td>`).join('')}
+                        </tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>`;
+        }
+
+        function renderPlayers() {
+            document.getElementById('players-list').innerHTML = state.players.map((n, i) => `
+            <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-300">#${i+1}</span>
+                <input type="text" value="${n}" onchange="updatePlayerName(${i}, this.value)" class="w-full pl-8 pr-3 py-3 bg-slate-50 border rounded-xl text-xs font-bold outline-none" />
+            </div>`).join('');
+        }
+
+        function getCalculatedStats() {
+            const pList = state.players.map((name, id) => ({ id, name, total: 0, rounds: Array(7).fill(null), history: [0], events: [null] }));
+            for (let r = 1; r <= 7; r++) {
+                const rData = state.scores[r] || {};
+                pList.forEach(p => {
+                    let res = null;
+                    Object.values(rData).forEach(table => {
+                        const found = table.find(it => it.pid === p.id);
+                        if (found) {
+                            const bonus = (RANK_PT[found.rank] || 0) + (found.tobi ? -5 : 0) + (found.geki ? 5 : 0);
+                            res = { total: (parseFloat(found.raw) || 0) + bonus, tobi: found.tobi, geki: found.geki };
+                        }
+                    });
+                    if (res) { p.total += res.total; p.rounds[r-1] = res; p.events.push(res.tobi?'tobi':(res.geki?'geki':null)); }
+                    else p.events.push(null);
+                    p.history.push(p.total);
+                });
+            }
+            return { sorted: [...pList].sort((a,b) => b.total - a.total), all: pList };
+        }
+
+        function updateChart() {
+            const canvas = document.getElementById('scoreChart');
+            if (!canvas) return;
+            const stats = getCalculatedStats();
+            const datasets = stats.all.map((p, i) => ({
+                label: p.name, data: p.history, borderColor: COLORS[i % COLORS.length], tension: 0.1, pointRadius: 2
+            }));
+            if (myChart) myChart.destroy();
+            myChart = new Chart(canvas.getContext('2d'), {
+                type: 'line', data: { labels: ['S', '1', '2', '3', '4', '5', '6', '7'], datasets },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+            });
+        }
+
+        function updateActiveNav() {
+            ['entry', 'leaderboard', 'chart', 'players'].forEach(v => {
+                const btn = document.getElementById(`nav-${v}`);
+                if (btn) btn.style.opacity = state.view === v ? '1' : '0.4';
+            });
+        }
+
+        window.copyRules = () => {
+            const code = document.getElementById('rules-code').innerText;
+            const el = document.createElement('textarea');
+            el.value = code;
+            document.body.appendChild(el);
+            el.select();
+            document.execCommand('copy');
+            document.body.removeChild(el);
+            alert('コピーしました。Firebase Consoleに貼り付けてください。');
+        };
+
+        window.confirmReset = () => { if(confirm('全てリセットしますか？')) { state.scores={}; render(); saveToCloud(); } };
+
+        async function saveToCloud() {
+            render();
+            updateSyncStatus('同期中...', 'amber');
+            if (!Object.keys(firebaseConfig).length) return;
+            try {
+                const db = getFirestore();
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data'), {
+                    players: state.players, scores: state.scores, updatedAt: new Date().toISOString()
+                }, { merge: true });
+                updateSyncStatus('同期済み', 'emerald');
+                document.getElementById('error-display').classList.add('hidden');
+            } catch (e) {
+                if (e.code === 'permission-denied') {
+                    updateSyncStatus('権限エラー', 'rose');
+                    document.getElementById('error-display').classList.remove('hidden');
+                }
+            }
+        }
+
+        function updateSyncStatus(text, color) {
+            const textEl = document.getElementById('sync-text');
+            const iconEl = document.getElementById('sync-icon');
+            if (textEl) textEl.innerText = text;
+            if (iconEl) {
+                iconEl.className = `w-2 h-2 rounded-full bg-${color}-400`;
+            }
+        }
+
+        window.onload = async () => {
+            const cache = localStorage.getItem('ssve_m_cup_cache');
+            if (cache) {
+                const data = JSON.parse(cache);
+                state.players = data.players || state.players;
+                state.scores = data.scores || state.scores;
+            }
+
+            if (Object.keys(firebaseConfig).length) {
+                try {
+                    const app = initializeApp(firebaseConfig);
+                    const auth = getAuth(app);
+                    await signInAnonymously(auth);
+                    onAuthStateChanged(auth, (user) => {
+                        if (user) {
+                            const db = getFirestore(app);
+                            onSnapshot(doc(db, 'artifacts', appId, 'public', 'data'), (snap) => {
+                                if (snap.exists()) {
+                                    const cloudData = snap.data();
+                                    state.players = cloudData.players || state.players;
+                                    state.scores = cloudData.scores || state.scores;
+                                    render();
+                                    updateSyncStatus('同期済み', 'emerald');
+                                    document.getElementById('error-display').classList.add('hidden');
+                                }
+                            }, (err) => {
+                                if (err.code === 'permission-denied') {
+                                    updateSyncStatus('権限エラー', 'rose');
+                                    document.getElementById('error-display').classList.remove('hidden');
+                                }
+                            });
+                        }
+                    });
+                } catch(e) { updateSyncStatus('接続エラー', 'rose'); }
+            }
+            render();
+        };
+
+    </script>
+</body>
+</html>
